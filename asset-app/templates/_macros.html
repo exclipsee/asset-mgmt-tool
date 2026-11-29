@@ -1,0 +1,40 @@
+{# Small reusable pieces. Import with: {% from "_macros.html" import icon, person_link %} #}
+
+{% macro icon(category) -%}
+{%- set c = (category or "")|lower -%}
+<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+{%- if c in ("laptop", "macbook") -%}
+  <rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/>
+{%- elif c in ("iphone", "android", "phone") -%}
+  <rect x="7" y="2.5" width="10" height="19" rx="2.2"/><path d="M11 18.5h2"/>
+{%- elif c == "accessory" -%}
+  <path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3" y="14" width="4" height="6" rx="1.5"/><rect x="17" y="14" width="4" height="6" rx="1.5"/>
+{%- else -%}
+  <path d="M3 7.5 12 3l9 4.5v9L12 21l-9-4.5z"/><path d="M3 7.5 12 12l9-4.5M12 12v9"/>
+{%- endif -%}
+</svg>
+{%- endmacro %}
+
+{% macro person_link(p) -%}
+{%- if p -%}<a href="{{ url_for('person_detail', person_id=p.id) }}">{{ p.name }}</a>{%- else -%}<span class="muted">–</span>{%- endif -%}
+{%- endmacro %}
+
+{% macro status_badge(lifecycle) -%}
+<span class="badge life-{{ lifecycle }}">{{ lifecycle.replace("_", " ") }}</span>
+{%- endmacro %}
+
+{% macro bars(rows, unit) -%}
+{%- if rows -%}
+<ul class="bars">
+  {%- for r in rows %}
+  <li><a class="bar-row" href="{{ r.url }}" data-tip="{{ r.label }}: {{ r.value }} {{ unit }}">
+    <span class="bar-label">{{ r.label }}</span>
+    <span class="bar-track"><span class="bar" style="width:{{ r.pct }}%"></span></span>
+    <span class="bar-value">{{ r.value }}</span>
+  </a></li>
+  {%- endfor %}
+</ul>
+{%- else -%}
+<p class="muted">Nothing to show.</p>
+{%- endif -%}
+{%- endmacro %}

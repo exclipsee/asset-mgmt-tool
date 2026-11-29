@@ -11,9 +11,13 @@ from pathlib import Path
 
 from flask import (Flask, abort, flash, redirect, render_template, request, send_file,
                    session as cookie, url_for)
+from collections import Counter
+
 from sqlalchemy import or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 from werkzeug.security import check_password_hash, generate_password_hash
+
+from import_excel import similar_names
 
 from models import FOLLOW_UP_KINDS, LIFECYCLES, Asset, Assignment, FollowUp, Note, Person, make_engine
 from storage import DATA_DIR, INVENTORY_DB, backup_database
@@ -82,7 +86,7 @@ def login():
     target = request.values.get("next", "")
     # Only pages of this app: "//other.site" or "/\other.site" would leave it
     if not target.startswith("/") or target.startswith("//") or "\\" in target:
-        target = url_for("asset_list")
+        target = url_for("dashboard")
     if request.method == "POST" and stored:
         now = time.time()
         FAILED_LOGINS[:] = [t for t in FAILED_LOGINS if now - t < 300]
@@ -223,18 +227,65 @@ def back_to(asset):
     return redirect(url_for("asset_detail", asset_id=asset.id))
 
 
-# ---------- device list ----------
+WITH_DETAILS = (selectinload(Asset.assignments).selectinload(Assignment.person),
+                selectinload(Asset.follow_ups).selectinload(FollowUp.person))
+IN_INVENTORY = ("active", "for_sale")   # sold and retired devices are history
+
+
+# ---------- dashboard ----------
+
+def bar_rows(counts, link):
+    """Counter items -> rows for a bar chart, longest bar = 100%."""
+    top = max((n for _, n in counts), default=1)
+    return [{"label": label, "value": n, "pct": round(n / top * 100, 1), "url": link(label)}
+            for label, n in counts]
+
 
 @app.route("/")
+def dashboard():
+    today = date.today()
+    with Session(engine) as session:
+        assets = session.scalars(select(Asset).options(*WITH_DETAILS)).all()
+        in_inventory = [a for a in assets if a.lifecycle in IN_INVENTORY]
+        open_tasks = [f for a in assets for f in a.open_follow_ups]
+        returns = [f for f in open_tasks if f.kind == "return"]
+        stats = {
+            "inventory": len(in_inventory),
+            "with_people": sum(1 for a in in_inventory if a.current_holder),
+            "in_stock": sum(1 for a in assets if a.lifecycle == "active" and not a.current_holder),
+            "open_returns": len(returns),
+            "overdue": sum(1 for f in returns if f.due_on and f.due_on < today),
+            "open_buyouts": sum(1 for f in open_tasks if f.kind == "buyout"),
+            "for_sale": sum(1 for a in assets if a.lifecycle == "for_sale"),
+            "check": sum(1 for a in assets if a.needs_review),
+        }
+        by_category = bar_rows(Counter(a.category for a in in_inventory).most_common(),
+                               lambda c: url_for("asset_list", category=c))
+        returns_by_category = bar_rows(Counter(f.asset.category for f in returns).most_common(),
+                                       lambda c: url_for("follow_up_list", kind="return", q=c))
+        people = Counter(f.person for f in returns if f.person).most_common(8)
+        top_people = bar_rows([(p.name, n) for p, n in people], lambda _: "")
+        for row, (p, _) in zip(top_people, people):
+            row["url"] = url_for("person_detail", person_id=p.id)
+        due_soon = sorted((f for f in returns if f.due_on), key=lambda f: f.due_on)[:6]
+        return render_template("dashboard.html", stats=stats, by_category=by_category,
+                               returns_by_category=returns_by_category, top_people=top_people,
+                               due_soon=due_soon)
+
+
+# ---------- device list ----------
+
+@app.route("/devices")
 def asset_list():
-    # Values from the address bar, for example /?q=think&category=Laptop
+    # Values from the address bar, for example /devices?q=think&category=Laptop
     q = request.args.get("q", "").strip()
     category = request.args.get("category", "")
     attention = request.args.get("attention") == "1"
     lifecycle = request.args.get("lifecycle", "")
+    holder = request.args.get("holder", "")   # "none" = in stock, "yes" = with someone
 
     with Session(engine) as session:
-        query = select(Asset).order_by(Asset.category, Asset.model, Asset.id)
+        query = select(Asset).options(*WITH_DETAILS).order_by(Asset.category, Asset.model, Asset.id)
         if category:
             query = query.where(Asset.category == category)
         if lifecycle in LIFECYCLES:
@@ -254,12 +305,158 @@ def asset_list():
         assets = session.scalars(query).all()
         if attention:
             assets = [a for a in assets if a.needs_review]
+        if holder == "none":
+            assets = [a for a in assets if a.lifecycle == "active" and not a.current_holder]
+        elif holder == "yes":
+            assets = [a for a in assets if a.lifecycle in IN_INVENTORY and a.current_holder]
 
         # Render while the session is open, so related records can still be loaded
         return render_template(
             "list.html", assets=assets, categories=all_categories(session), q=q,
-            category=category, attention=attention, lifecycle=lifecycle,
+            category=category, attention=attention, lifecycle=lifecycle, holder=holder,
         )
+
+
+@app.post("/devices/bulk")
+def bulk_action():
+    back = request.form.get("back", "")
+    if not back.startswith("/devices"):
+        back = url_for("asset_list")
+    ids = [int(i) for i in request.form.getlist("ids") if i.isdigit()]
+    action = request.form.get("action", "")
+    with Session(engine) as session:
+        assets = session.scalars(select(Asset).where(Asset.id.in_(ids)).options(*WITH_DETAILS)).all()
+        if not assets:
+            flash("No devices were selected.", "warn")
+            return redirect(back)
+        n = len(assets)
+        if action.startswith("status:") and action[7:] in LIFECYCLES:
+            for a in assets:
+                a.lifecycle = action[7:]
+            message = f"Status set to “{action[7:].replace('_', ' ')}” for {n} devices."
+        elif action == "location":
+            try:
+                location = text_field("location", required=True, label="New location")
+            except FormError as e:
+                flash(str(e), "warn")
+                return redirect(back)
+            for a in assets:
+                a.location = location
+            message = f"Location set to “{location}” for {n} devices."
+        elif action == "return":
+            done, skipped = 0, 0
+            for a in assets:
+                current = a.current_assignment
+                if current is None or a.lifecycle == "sold":
+                    skipped += 1
+                    continue
+                current.is_returned, current.returned_on = True, max(date.today(), current.handed_out_on or date.min)
+                for f in a.open_follow_ups:
+                    if f.kind == "return" and f.person in (current.person, None):
+                        f.is_done, f.completed_on = True, current.returned_on
+                done += 1
+            message = f"Return recorded for {done} devices" + (
+                f"; {skipped} skipped because nobody had them or they were sold." if skipped else ".")
+        elif action == "checked":
+            flagged = [a for a in assets if a.needs_review]
+            for a in flagged:
+                a.notes.append(Note(text=f"Checked: {a.review_reason or 'flag cleared'}"))
+                a.needs_review, a.review_reason = False, None
+            message = f"{len(flagged)} devices marked as checked."
+        else:
+            flash("Choose what to do with the selected devices.", "warn")
+            return redirect(back)
+        session.commit()
+        flash(message, "ok")
+        return redirect(back)
+
+
+# ---------- people ----------
+
+@app.route("/people")
+def people_list():
+    q = request.args.get("q", "").strip()
+    with Session(engine) as session:
+        people = sorted(session.scalars(select(Person)).all(), key=lambda p: p.name.casefold())
+        assignments = session.scalars(select(Assignment).options(selectinload(Assignment.asset))).all()
+        tasks = session.scalars(select(FollowUp).where(FollowUp.is_done.is_(False))).all()
+        has_now = Counter(a.person_id for a in assignments
+                          if not a.is_returned and a.asset.lifecycle != "sold")
+        ever = Counter(a.person_id for a in assignments)
+        open_tasks = Counter(f.person_id for f in tasks)
+
+        by_name = {}
+        for p in people:
+            by_name.setdefault(p.name, p)
+        duplicates = [(by_name[a], by_name[b]) for a, b in similar_names(by_name)]
+
+        if q:
+            people = [p for p in people if q.casefold() in p.name.casefold()]
+        return render_template("people.html", people=people, has_now=has_now, ever=ever,
+                               open_tasks=open_tasks, duplicates=duplicates, q=q)
+
+
+def get_person(session, person_id):
+    person = session.get(Person, person_id)
+    if person is None:
+        abort(404)
+    return person
+
+
+@app.route("/people/<int:person_id>")
+def person_detail(person_id):
+    with Session(engine) as session:
+        person = get_person(session, person_id)
+        assignments = session.scalars(select(Assignment).where(Assignment.person_id == person.id)
+                                      .options(selectinload(Assignment.asset)).order_by(Assignment.id)).all()
+        tasks = session.scalars(select(FollowUp).where(FollowUp.person_id == person.id)
+                                .options(selectinload(FollowUp.asset)).order_by(FollowUp.id)).all()
+        others = sorted(session.scalars(select(Person).where(Person.id != person.id)).all(),
+                        key=lambda p: p.name.casefold())
+        return render_template(
+            "person.html", person=person,
+            current=[a for a in assignments if not a.is_returned],
+            past=[a for a in assignments if a.is_returned],
+            open_tasks=[f for f in tasks if not f.is_done],
+            done_tasks=[f for f in tasks if f.is_done], others=others)
+
+
+@app.post("/people/<int:person_id>/rename")
+def person_rename(person_id):
+    with Session(engine) as session:
+        person = get_person(session, person_id)
+        try:
+            person.name = text_field("name", required=True, label="Name")
+        except FormError as e:
+            flash(str(e), "warn")
+        else:
+            session.commit()
+            flash("Name saved.", "ok")
+        return redirect(url_for("person_detail", person_id=person_id))
+
+
+@app.post("/people/merge")
+def people_merge():
+    """Move everything from one person to another, then remove the first one."""
+    try:
+        keep_id, drop_id = int(request.form["keep"]), int(request.form["drop"])
+    except (KeyError, ValueError):
+        abort(400)
+    if keep_id == drop_id:
+        flash("Choose two different people.", "warn")
+        return redirect(url_for("person_detail", person_id=keep_id))
+    with Session(engine) as session:
+        keep, drop = get_person(session, keep_id), get_person(session, drop_id)
+        moved = 0
+        for model in (Assignment, FollowUp):
+            for row in session.scalars(select(model).where(model.person_id == drop.id)):
+                row.person = keep
+                moved += 1
+        dropped_name = drop.name
+        session.delete(drop)
+        session.commit()
+        flash(f"Merged “{dropped_name}” into “{keep.name}” ({moved} records moved).", "ok")
+        return redirect(url_for("person_detail", person_id=keep.id))
 
 
 # ---------- open follow-ups ----------
@@ -268,8 +465,12 @@ def asset_list():
 def follow_up_list():
     kind = request.args.get("kind", "")
     q = request.args.get("q", "").strip()
+    overdue = request.args.get("overdue") == "1"
     with Session(engine) as session:
-        query = select(FollowUp).where(FollowUp.is_done.is_(False))
+        query = select(FollowUp).where(FollowUp.is_done.is_(False)).options(
+            selectinload(FollowUp.person), selectinload(FollowUp.asset))
+        if overdue:
+            query = query.where(FollowUp.due_on < date.today())
         if kind in FOLLOW_UP_KINDS:
             query = query.where(FollowUp.kind == kind)
         if q:
@@ -277,12 +478,13 @@ def follow_up_list():
                 FollowUp.person.has(Person.name.icontains(q, autoescape=True)),
                 FollowUp.asset.has(Asset.model.icontains(q, autoescape=True)),
                 FollowUp.asset.has(Asset.serial_number.icontains(q, autoescape=True)),
+                FollowUp.asset.has(Asset.category == q),
             ))
         items = session.scalars(query).all()
         # Overdue first, then by due date, then the ones without a date
         items.sort(key=lambda f: (f.due_on is None, f.due_on or date.max,
                                   f.person.name.casefold() if f.person else ""))
-        return render_template("follow_ups.html", items=items, kind=kind, q=q)
+        return render_template("follow_ups.html", items=items, kind=kind, q=q, overdue=overdue)
 
 
 # ---------- one device ----------

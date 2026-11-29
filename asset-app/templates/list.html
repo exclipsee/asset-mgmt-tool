@@ -1,11 +1,22 @@
 {% extends "base.html" %}
+{% from "_macros.html" import icon, person_link, status_badge %}
+{% block title %}Devices{% endblock %}
 {% block content %}
+<div class="title-row">
+  <h1>Devices</h1>
+  <a class="button" href="{{ url_for('asset_new') }}">+ Add device</a>
+</div>
+
 <nav class="tabs">
-  <a href="{{ url_for('asset_list', q=q) }}" class="{{ 'on' if not category and not attention and not lifecycle }}">All</a>
+  <a href="{{ url_for('asset_list', q=q) }}" class="{{ 'on' if not (category or attention or lifecycle or holder) }}">All</a>
   {% for c in categories %}
-    <a href="{{ url_for('asset_list', category=c, q=q) }}" class="{{ 'on' if category == c }}">{{ c }}</a>
+    <a href="{{ url_for('asset_list', category=c, q=q) }}" class="{{ 'on' if category == c }}">{{ icon(c) }}{{ c }}</a>
   {% endfor %}
+  <span class="tab-gap"></span>
+  <a href="{{ url_for('asset_list', holder='yes', q=q) }}" class="{{ 'on' if holder == 'yes' }}">With colleagues</a>
+  <a href="{{ url_for('asset_list', holder='none', q=q) }}" class="{{ 'on' if holder == 'none' }}">In stock</a>
   <a href="{{ url_for('asset_list', lifecycle='for_sale', q=q) }}" class="{{ 'on' if lifecycle == 'for_sale' }}">For sale</a>
+  <a href="{{ url_for('asset_list', lifecycle='sold', q=q) }}" class="{{ 'on' if lifecycle == 'sold' }}">Sold</a>
   <a href="{{ url_for('asset_list', attention=1, q=q) }}" class="warn {{ 'on' if attention }}">Check data</a>
 </nav>
 
@@ -13,23 +24,27 @@
   <input type="search" name="q" value="{{ q }}" placeholder="Search model, serial number or current holder" aria-label="Search">
   {% if category %}<input type="hidden" name="category" value="{{ category }}">{% endif %}
   {% if lifecycle %}<input type="hidden" name="lifecycle" value="{{ lifecycle }}">{% endif %}
+  {% if holder %}<input type="hidden" name="holder" value="{{ holder }}">{% endif %}
   {% if attention %}<input type="hidden" name="attention" value="1">{% endif %}
   <button>Search</button>
 </form>
 
-<p class="muted">Devices shown: {{ assets|length }}</p>
+<p class="muted">Devices shown: {{ assets|length }} · tick devices to change several at once</p>
 <div class="card">
-<table>
-  <thead><tr><th>Model</th><th>Category</th><th>Serial number</th><th>Currently with</th><th>Status</th></tr></thead>
+<table class="devices">
+  <thead><tr>
+    <th class="pick"><input type="checkbox" id="select-all" aria-label="Select all shown devices"></th>
+    <th>Model</th><th>Serial number</th><th>Currently with</th><th>Status</th>
+  </tr></thead>
   <tbody>
   {% for a in assets %}
     <tr>
-      <td><a href="{{ url_for('asset_detail', asset_id=a.id) }}">{{ a.model }}</a></td>
-      <td>{{ a.category }}</td>
-      <td>{{ a.serial_number or "unknown" }}</td>
-      <td>{{ a.current_holder.name if a.current_holder else "–" }}</td>
+      <td class="pick"><input type="checkbox" name="ids" value="{{ a.id }}" form="bulk" aria-label="Select {{ a.model }}"></td>
+      <td><span class="with-icon">{{ icon(a.category) }}<a href="{{ url_for('asset_detail', asset_id=a.id) }}">{{ a.model }}</a></span></td>
+      <td class="mono">{{ a.serial_number or "–" }}</td>
+      <td>{{ person_link(a.current_holder) }}</td>
       <td>
-        <span class="badge life-{{ a.lifecycle }}">{{ a.lifecycle.replace("_", " ") }}</span>
+        {{ status_badge(a.lifecycle) }}
         {% for f in a.open_follow_ups %}<span class="badge task-{{ f.kind }}">{{ f.kind }} open</span>{% endfor %}
         {% if a.needs_review %}<span class="badge check">check data</span>{% endif %}
       </td>
@@ -40,4 +55,57 @@
   </tbody>
 </table>
 </div>
+
+<form method="post" action="{{ url_for('bulk_action') }}" id="bulk" class="bulk-bar" hidden>
+  <input type="hidden" name="csrf" value="{{ csrf_token }}">
+  <input type="hidden" name="back" value="{{ request.full_path }}">
+  <strong><span id="bulk-count">0</span> selected</strong>
+  <select name="action" id="bulk-action" aria-label="What to do">
+    <option value="">Choose what to do…</option>
+    <option value="return">Record return (today)</option>
+    <option value="location">Set location…</option>
+    {% for l in LIFECYCLES %}<option value="status:{{ l }}">Set status: {{ l.replace("_", " ") }}</option>{% endfor %}
+    <option value="checked">Mark data as checked</option>
+  </select>
+  <input name="location" id="bulk-location" placeholder="New location, e.g. MUC" hidden>
+  <button>Apply</button>
+  <button type="button" class="secondary" id="bulk-clear">Clear selection</button>
+</form>
+
+<script>
+(() => {
+  const boxes = [...document.querySelectorAll('input[name="ids"]')];
+  const all = document.getElementById('select-all');
+  const bar = document.getElementById('bulk');
+  const count = document.getElementById('bulk-count');
+  const action = document.getElementById('bulk-action');
+  const loc = document.getElementById('bulk-location');
+  let last = null;
+  const picked = () => boxes.filter(b => b.checked).length;
+  function update() {
+    const n = picked();
+    count.textContent = n;
+    bar.hidden = n === 0;
+    all.checked = n > 0 && n === boxes.length;
+    all.indeterminate = n > 0 && n < boxes.length;
+  }
+  all.addEventListener('change', () => { boxes.forEach(b => b.checked = all.checked); update(); });
+  boxes.forEach((b, i) => b.addEventListener('click', e => {
+    // Shift-click ticks everything between the last two clicks
+    if (e.shiftKey && last !== null) {
+      const [from, to] = [Math.min(last, i), Math.max(last, i)];
+      for (let k = from; k <= to; k++) boxes[k].checked = b.checked;
+    }
+    last = i; update();
+  }));
+  action.addEventListener('change', () => { loc.hidden = action.value !== 'location'; loc.required = !loc.hidden; });
+  document.getElementById('bulk-clear').addEventListener('click', () => { boxes.forEach(b => b.checked = false); update(); });
+  bar.addEventListener('submit', e => {
+    if (!action.value) { e.preventDefault(); action.focus(); return; }
+    const what = action.selectedOptions[0].text.replace('…', '') + (action.value === 'location' ? ` "${loc.value}"` : '');
+    if (!confirm(`${what} for ${picked()} devices?`)) e.preventDefault();
+  });
+  update();
+})();
+</script>
 {% endblock %}

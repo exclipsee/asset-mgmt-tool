@@ -1,15 +1,18 @@
 {% extends "base.html" %}
+{% from "_macros.html" import icon, person_link %}
 {% block title %}Open tasks{% endblock %}
 {% block content %}
 <h1>Open tasks</h1>
 <nav class="tabs">
-  <a href="{{ url_for('follow_up_list', q=q) }}" class="{{ 'on' if not kind }}">All</a>
+  <a href="{{ url_for('follow_up_list', q=q) }}" class="{{ 'on' if not kind and not overdue }}">All</a>
   <a href="{{ url_for('follow_up_list', kind='return', q=q) }}" class="{{ 'on' if kind == 'return' }}">Returns</a>
   <a href="{{ url_for('follow_up_list', kind='buyout', q=q) }}" class="{{ 'on' if kind == 'buyout' }}">Buyouts</a>
+  <a href="{{ url_for('follow_up_list', overdue=1, q=q) }}" class="warn {{ 'on' if overdue }}">Overdue</a>
 </nav>
 <form method="get" class="search">
   <input type="search" name="q" value="{{ q }}" placeholder="Search person, model or serial number" aria-label="Search">
   {% if kind %}<input type="hidden" name="kind" value="{{ kind }}">{% endif %}
+  {% if overdue %}<input type="hidden" name="overdue" value="1">{% endif %}
   <button>Search</button>
 </form>
 
@@ -21,8 +24,8 @@
   {% for f in items %}
     <tr>
       <td><span class="badge task-{{ f.kind }}">{{ f.kind.capitalize() }}</span></td>
-      <td>{{ f.person.name if f.person else "–" }}</td>
-      <td><a href="{{ url_for('asset_detail', asset_id=f.asset.id) }}">{{ f.asset.model }}</a>
+      <td>{{ person_link(f.person) }}</td>
+      <td><span class="with-icon">{{ icon(f.asset.category) }}<a href="{{ url_for('asset_detail', asset_id=f.asset.id) }}">{{ f.asset.model }}</a></span>
           <div class="muted small-text">{{ f.asset.serial_number or "no serial" }}</div></td>
       <td>{% if f.due_on %}{{ f.due_on|d }}{% if f.due_on < today %} <span class="badge overdue">overdue</span>{% endif %}{% else %}<span class="muted">–</span>{% endif %}</td>
       <td>{% if f.price_cents is not none %}{{ f.price_cents|eur }} {% endif %}{{ f.accessories or "" }}</td>

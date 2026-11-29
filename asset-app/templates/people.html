@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block title %}People{% endblock %}
+{% block content %}
+<h1>People</h1>
+
+{% if duplicates and not q %}
+<details class="card panel dupes" open>
+  <summary><strong>{{ duplicates|length }} names that might be the same person</strong>
+    <span class="muted">– merge them so all their devices and tasks are in one place</span></summary>
+  <ul class="plain-list">
+  {% for a, b in duplicates %}
+    <li class="dupe-row">
+      <span><a href="{{ url_for('person_detail', person_id=a.id) }}">{{ a.name }}</a>
+        <span class="muted">and</span>
+        <a href="{{ url_for('person_detail', person_id=b.id) }}">{{ b.name }}</a></span>
+      <span class="dupe-actions">
+        {% for keep, drop in ((a, b), (b, a)) %}
+        <form method="post" action="{{ url_for('people_merge') }}"
+              data-confirm="Merge “{{ drop.name }}” into “{{ keep.name }}”? Everything moves to “{{ keep.name }}”.">
+          <input type="hidden" name="csrf" value="{{ csrf_token }}">
+          <input type="hidden" name="keep" value="{{ keep.id }}"><input type="hidden" name="drop" value="{{ drop.id }}">
+          <button class="small secondary">Keep “{{ keep.name }}”</button>
+        </form>
+        {% endfor %}
+      </span>
+    </li>
+  {% endfor %}
+  </ul>
+  <p class="muted small-text">Not the same person? Just leave them – nothing changes unless you click.</p>
+</details>
+{% endif %}
+
+<form method="get" class="search">
+  <input type="search" name="q" value="{{ q }}" placeholder="Search a name" aria-label="Search people">
+  <button>Search</button>
+</form>
+
+<p class="muted">People shown: {{ people|length }}</p>
+<div class="card">
+<table>
+  <thead><tr><th>Name</th><th class="num">Has now</th><th class="num">Open tasks</th><th class="num">Devices ever</th></tr></thead>
+  <tbody>
+  {% for p in people %}
+    <tr>
+      <td><a href="{{ url_for('person_detail', person_id=p.id) }}">{{ p.name }}</a></td>
+      <td class="num">{{ has_now[p.id] or "–" }}</td>
+      <td class="num">{% if open_tasks[p.id] %}<span class="badge task-return">{{ open_tasks[p.id] }}</span>{% else %}–{% endif %}</td>
+      <td class="num">{{ ever[p.id] or "–" }}</td>
+    </tr>
+  {% else %}
+    <tr><td colspan="4">Nobody matches.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endblock %}

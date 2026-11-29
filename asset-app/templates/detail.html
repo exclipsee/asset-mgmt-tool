@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_macros.html" import icon, person_link, status_badge %}
 {% block title %}{{ asset.model }}{% endblock %}
 {% block content %}
 <p><a href="{{ url_for('asset_list') }}">← All devices</a></p>
@@ -20,10 +21,10 @@
 
 <div class="card">
 <dl>
-  <dt>Currently with</dt><dd>{{ asset.current_holder.name if asset.current_holder else "– (in stock)" }}</dd>
-  <dt>Status</dt><dd><span class="badge life-{{ asset.lifecycle }}">{{ asset.lifecycle.replace("_", " ") }}</span></dd>
+  <dt>Currently with</dt><dd>{% if asset.current_holder %}{{ person_link(asset.current_holder) }}{% else %}– (in stock){% endif %}</dd>
+  <dt>Status</dt><dd>{{ status_badge(asset.lifecycle) }}</dd>
   <dt>Serial number</dt><dd>{{ asset.serial_number or "unknown" }}</dd>
-  <dt>Category</dt><dd>{{ asset.category }}</dd>
+  <dt>Category</dt><dd><span class="with-icon">{{ icon(asset.category) }}{{ asset.category }}</span></dd>
   <dt>Received from</dt><dd>{{ asset.received_from or "unknown" }}</dd>
   <dt>Location</dt><dd>{{ asset.location or "unknown" }}</dd>
   <dt>Warranty ends</dt><dd>{{ asset.warranty_end|d("unknown") }}</dd>
@@ -91,7 +92,7 @@
 {% for f in asset.open_follow_ups %}
   <li>
     <span><span class="badge task-{{ f.kind }}">{{ f.kind.capitalize() }}</span>
-    {% if f.person %}· {{ f.person.name }}{% endif %}
+    {% if f.person %}· {{ person_link(f.person) }}{% endif %}
     {% if f.due_on %}· due {{ f.due_on|d }}{% if f.due_on < today %} <span class="badge overdue">overdue</span>{% endif %}{% endif %}
     {% if f.price_cents is not none %}· employee pays {{ f.price_cents|eur }}{% endif %}
     {% if f.accessories %}· {{ f.accessories }}{% endif %}

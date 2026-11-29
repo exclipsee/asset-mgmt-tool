@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, status_badge %}
+{% block title %}{{ person.name }}{% endblock %}
+{% block content %}
+<p><a href="{{ url_for('people_list') }}">← All people</a></p>
+<h1>{{ person.name }}</h1>
+
+<section class="tiles small">
+  <div class="tile"><span class="tile-value">{{ current|length }}</span><span class="tile-label">Has now</span></div>
+  <div class="tile"><span class="tile-value">{{ open_tasks|length }}</span><span class="tile-label">Open tasks</span></div>
+  <div class="tile"><span class="tile-value">{{ past|length }}</span><span class="tile-label">Given back</span></div>
+</section>
+
+<h2>Has now</h2>
+<div class="card">
+<table>
+  <thead><tr><th>Device</th><th>Serial number</th><th>Since</th><th>Status</th></tr></thead>
+  <tbody>
+  {% for s in current %}
+    <tr>
+      <td><span class="with-icon">{{ icon(s.asset.category) }}<a href="{{ url_for('asset_detail', asset_id=s.asset.id) }}">{{ s.asset.model }}</a></span></td>
+      <td class="mono">{{ s.asset.serial_number or "–" }}</td>
+      <td>{{ s.handed_out_on|d }}</td>
+      <td>{{ status_badge(s.asset.lifecycle) }}</td>
+    </tr>
+  {% else %}
+    <tr><td colspan="4">No devices at the moment.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+
+<h2>Open tasks</h2>
+<ul class="tasks">
+{% for f in open_tasks %}
+  <li>
+    <span><span class="badge task-{{ f.kind }}">{{ f.kind.capitalize() }}</span>
+      <a href="{{ url_for('asset_detail', asset_id=f.asset.id) }}">{{ f.asset.model }}</a>
+      {% if f.due_on %}· due {{ f.due_on|d }}{% if f.due_on < today %} <span class="badge overdue">overdue</span>{% endif %}{% endif %}
+      {% if f.price_cents is not none %}· pays {{ f.price_cents|eur }}{% endif %}</span>
+    <form method="post" action="{{ url_for('follow_up_done', follow_up_id=f.id) }}">
+      <input type="hidden" name="csrf" value="{{ csrf_token }}">
+      <button class="small">{{ "Returned" if f.kind == "return" else "Bought" }} – mark done</button>
+    </form>
+  </li>
+{% else %}
+  <li>Nothing open.</li>
+{% endfor %}
+</ul>
+
+<h2>History</h2>
+<ul class="timeline">
+{% for s in past %}
+  <li><time>{{ s.returned_on|d }}</time> Gave back <a href="{{ url_for('asset_detail', asset_id=s.asset.id) }}">{{ s.asset.model }}</a></li>
+{% endfor %}
+{% for f in done_tasks %}
+  <li><time>{{ f.completed_on|d }}</time> {{ f.kind.capitalize() }} completed – <a href="{{ url_for('asset_detail', asset_id=f.asset.id) }}">{{ f.asset.model }}</a>{% if f.price_cents is not none %} ({{ f.price_cents|eur }}){% endif %}</li>
+{% endfor %}
+{% if not past and not done_tasks %}<li>No history yet.</li>{% endif %}
+</ul>
+
+<div class="actions">
+  <details class="card action">
+    <summary>Fix the name</summary>
+    <form method="post" action="{{ url_for('person_rename', person_id=person.id) }}">
+      <input type="hidden" name="csrf" value="{{ csrf_token }}">
+      <label>Name <input name="name" value="{{ person.name }}" required></label>
+      <button>Save name</button>
+    </form>
+  </details>
+  <details class="card action">
+    <summary>Merge with another person</summary>
+    <form method="post" action="{{ url_for('people_merge') }}"
+          data-confirm="Move everything from “{{ person.name }}” to “{keep}” and remove “{{ person.name }}”?">
+      <input type="hidden" name="csrf" value="{{ csrf_token }}">
+      <input type="hidden" name="drop" value="{{ person.id }}">
+      <label>Same person as
+        <select name="keep" required>
+          <option value="">Choose…</option>
+          {% for o in others %}<option value="{{ o.id }}">{{ o.name }}</option>{% endfor %}
+        </select>
+      </label>
+      <p class="muted small-text">All devices and tasks of “{{ person.name }}” move to the person you choose, and this entry is removed.</p>
+      <button>Merge</button>
+    </form>
+  </details>
+</div>
+{% endblock %}

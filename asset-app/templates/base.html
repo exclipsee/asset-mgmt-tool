@@ -3,23 +3,27 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}Inventory{% endblock %}</title>
+  <meta name="color-scheme" content="light dark">
+  <title>{% block title %}Inventory{% endblock %} · Inventory MUC</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
+  {% set here = request.endpoint or "" %}
   <header>
-    <a class="brand" href="{{ url_for('asset_list') }}">Inventory MUC</a>
+    <a class="brand" href="{{ url_for('dashboard') }}">Inventory MUC</a>
     <nav>
-      <a href="{{ url_for('asset_list') }}">Devices</a>
-      <a href="{{ url_for('follow_up_list') }}">Open tasks</a>
-      <a href="{{ url_for('asset_new') }}">+ Add device</a>
-      <a href="{{ url_for('export_xlsx') }}">Export to Excel</a>
+      <a href="{{ url_for('dashboard') }}" class="{{ 'on' if here == 'dashboard' }}">Dashboard</a>
+      <a href="{{ url_for('asset_list') }}" class="{{ 'on' if here.startswith('asset') }}">Devices</a>
+      <a href="{{ url_for('people_list') }}" class="{{ 'on' if here.startswith('person') or here.startswith('people') }}">People</a>
+      <a href="{{ url_for('follow_up_list') }}" class="{{ 'on' if here == 'follow_up_list' }}">Open tasks</a>
+      <a href="{{ url_for('asset_new') }}" class="pill">+ Add device</a>
+      <a href="{{ url_for('export_xlsx') }}">Export</a>
       {% if is_remote %}
         <form method="post" action="{{ url_for('logout') }}" class="inline">
           <input type="hidden" name="csrf" value="{{ csrf_token }}"><button class="link">Log out</button>
         </form>
       {% else %}
-        <a href="{{ url_for('settings') }}">Remote access</a>
+        <a href="{{ url_for('settings') }}" class="{{ 'on' if here == 'settings' }}">Remote access</a>
       {% endif %}
       {% if is_demo %}<span class="demo">Demo data</span>{% endif %}
     </nav>
@@ -30,5 +34,15 @@
     {% endfor %}
     {% block content %}{% endblock %}
   </main>
+  <script>
+    // Forms with data-confirm ask before sending. "{keep}" = the chosen name in that form's "keep" list.
+    document.addEventListener('submit', e => {
+      const form = e.target, text = form.dataset && form.dataset.confirm;
+      if (!text) return;
+      const pick = form.elements.keep;
+      const name = pick && pick.tagName === 'SELECT' ? pick.selectedOptions[0].text : '';
+      if (!confirm(text.replace('{keep}', name))) e.preventDefault();
+    });
+  </script>
 </body>
 </html>

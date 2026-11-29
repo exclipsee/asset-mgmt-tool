@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% from "_macros.html" import bars, person_link %}
+{% block title %}Dashboard{% endblock %}
+{% block content %}
+<h1>Dashboard</h1>
+
+<section class="tiles">
+  <a class="tile" href="{{ url_for('asset_list', lifecycle='') }}">
+    <span class="tile-value">{{ stats.inventory }}</span><span class="tile-label">Devices in inventory</span></a>
+  <a class="tile" href="{{ url_for('asset_list', holder='yes') }}">
+    <span class="tile-value">{{ stats.with_people }}</span><span class="tile-label">With colleagues</span></a>
+  <a class="tile" href="{{ url_for('asset_list', holder='none') }}">
+    <span class="tile-value">{{ stats.in_stock }}</span><span class="tile-label">In stock</span></a>
+  <a class="tile" href="{{ url_for('asset_list', lifecycle='for_sale') }}">
+    <span class="tile-value">{{ stats.for_sale }}</span><span class="tile-label">For sale</span></a>
+  <a class="tile" href="{{ url_for('follow_up_list', kind='return') }}">
+    <span class="tile-value">{{ stats.open_returns }}</span><span class="tile-label">Open returns</span></a>
+  <a class="tile" href="{{ url_for('follow_up_list', kind='buyout') }}">
+    <span class="tile-value">{{ stats.open_buyouts }}</span><span class="tile-label">Open buyouts</span></a>
+  <a class="tile {{ 'alarm' if stats.overdue }}" href="{{ url_for('follow_up_list', overdue=1) }}">
+    <span class="tile-value">{{ stats.overdue }}</span>
+    <span class="tile-label">{% if stats.overdue %}<span class="dot" aria-hidden="true"></span>{% endif %}Overdue returns</span></a>
+  <a class="tile {{ 'alarm' if stats.check }}" href="{{ url_for('asset_list', attention=1) }}">
+    <span class="tile-value">{{ stats.check }}</span>
+    <span class="tile-label">{% if stats.check %}<span class="dot" aria-hidden="true"></span>{% endif %}Need checking</span></a>
+</section>
+
+<section class="grid-2">
+  <div class="card panel">
+    <h2>Devices in inventory by category</h2>
+    {{ bars(by_category, "devices") }}
+  </div>
+  <div class="card panel">
+    <h2>Open returns by category</h2>
+    {{ bars(returns_by_category, "open returns") }}
+  </div>
+  <div class="card panel">
+    <h2>Most open returns per person</h2>
+    {{ bars(top_people, "open returns") }}
+  </div>
+  <div class="card panel">
+    <h2>Next return dates</h2>
+    {% if due_soon %}
+    <ul class="plain-list">
+      {% for f in due_soon %}
+      <li>
+        <time class="{{ 'late' if f.due_on < today }}">{{ f.due_on|d }}</time>
+        <span>{{ person_link(f.person) }} · <a href="{{ url_for('asset_detail', asset_id=f.asset.id) }}">{{ f.asset.model }}</a></span>
+        {% if f.due_on < today %}<span class="badge overdue">overdue</span>{% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="muted">No open return has a due date yet. Add one when you hand a device out, or under “Add return or buyout task” on a device.</p>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}
