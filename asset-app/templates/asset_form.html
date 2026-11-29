@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}{{ "Edit " ~ asset.model if asset else "Add device" }}{% endblock %}
+{% block content %}
+<p><a href="{{ url_for('asset_detail', asset_id=asset.id) if asset else url_for('asset_list') }}">← Back</a></p>
+<h1>{{ "Edit " ~ asset.model if asset else "Add device" }}</h1>
+
+<datalist id="categories">{% for c in categories %}<option value="{{ c }}">{% endfor %}</datalist>
+<form method="post" class="card form-grid">
+  <input type="hidden" name="csrf" value="{{ csrf_token }}">
+  <label>Category * <input name="category" list="categories" required value="{{ form.category or '' }}"></label>
+  <label>Model * <input name="model" required value="{{ form.model or '' }}" placeholder="e.g. Thinkpad T14s Gen 4"></label>
+  <label>Serial number <input name="serial_number" value="{{ form.serial_number or '' }}"></label>
+  <label>Status
+    <select name="lifecycle">
+      {% for l in LIFECYCLES %}<option value="{{ l }}" {{ "selected" if (form.lifecycle or "active") == l }}>{{ l.replace("_", " ") }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>Received from <input name="received_from" value="{{ form.received_from or '' }}" placeholder="e.g. IT Office Inventory"></label>
+  <label>Location <input name="location" value="{{ form.location or ('' if asset else 'MUC') }}"></label>
+  <label>Warranty ends <input type="date" name="warranty_end" value="{{ form.warranty_end or '' }}"></label>
+  <label class="check"><input type="checkbox" name="needs_review" {{ "checked" if form.needs_review in (true, "on") }}> Needs checking</label>
+  <label class="wide">Why it needs checking <input name="review_reason" value="{{ form.review_reason or '' }}"></label>
+  <div class="wide"><button>{{ "Save changes" if asset else "Add device" }}</button></div>
+</form>
+<p class="muted">To hand the device out, save it first and use “Hand out” on its page.</p>
+{% endblock %}

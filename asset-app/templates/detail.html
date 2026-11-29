@@ -1,0 +1,117 @@
+{% extends "base.html" %}
+{% block title %}{{ asset.model }}{% endblock %}
+{% block content %}
+<p><a href="{{ url_for('asset_list') }}">← All devices</a></p>
+<div class="title-row">
+  <h1>{{ asset.model }} <span class="muted">#{{ asset.id }}</span></h1>
+  <a class="button secondary" href="{{ url_for('asset_edit', asset_id=asset.id) }}">Edit details</a>
+</div>
+
+{% if asset.needs_review %}
+<div class="alert">
+  <strong>Check this record:</strong>
+  <ul>{% for reason in (asset.review_reason or "no reason given").split("; ") %}<li>{{ reason }}</li>{% endfor %}</ul>
+  <form method="post" action="{{ url_for('mark_reviewed', asset_id=asset.id) }}">
+    <input type="hidden" name="csrf" value="{{ csrf_token }}">
+    <button class="small">I've checked it – clear the flag</button>
+  </form>
+</div>
+{% endif %}
+
+<div class="card">
+<dl>
+  <dt>Currently with</dt><dd>{{ asset.current_holder.name if asset.current_holder else "– (in stock)" }}</dd>
+  <dt>Status</dt><dd><span class="badge life-{{ asset.lifecycle }}">{{ asset.lifecycle.replace("_", " ") }}</span></dd>
+  <dt>Serial number</dt><dd>{{ asset.serial_number or "unknown" }}</dd>
+  <dt>Category</dt><dd>{{ asset.category }}</dd>
+  <dt>Received from</dt><dd>{{ asset.received_from or "unknown" }}</dd>
+  <dt>Location</dt><dd>{{ asset.location or "unknown" }}</dd>
+  <dt>Warranty ends</dt><dd>{{ asset.warranty_end|d("unknown") }}</dd>
+  {% if asset.source_sheet %}<dt>From Excel</dt><dd class="muted">{{ asset.source_sheet }}, row {{ asset.source_row }}</dd>{% endif %}
+</dl>
+</div>
+
+<datalist id="people">{% for p in people %}<option value="{{ p }}">{% endfor %}</datalist>
+
+<div class="actions">
+  {% set current = asset.current_assignment %}
+  {% if current %}
+  <details class="card action" open>
+    <summary>Record return from {{ current.person.name }}</summary>
+    <form method="post" action="{{ url_for('record_return', asset_id=asset.id) }}">
+      <input type="hidden" name="csrf" value="{{ csrf_token }}">
+      <label>Returned on <input type="date" name="returned_on" value="{{ today.isoformat() }}"></label>
+      <label>Note (optional) <input name="note" placeholder="e.g. without charger"></label>
+      <label class="check"><input type="checkbox" name="close_tasks" checked> Also close the open return task</label>
+      <button>Record return</button>
+    </form>
+  </details>
+  {% else %}
+  <details class="card action" open>
+    <summary>Hand out</summary>
+    <form method="post" action="{{ url_for('hand_out', asset_id=asset.id) }}">
+      <input type="hidden" name="csrf" value="{{ csrf_token }}">
+      <label>Person <input name="person" list="people" required autocomplete="off"></label>
+      <label>Handed out on <input type="date" name="handed_out_on" value="{{ today.isoformat() }}"></label>
+      <label>Accessories <input name="accessories" placeholder="e.g. Charger"></label>
+      <label>Return due (optional) <input type="date" name="return_due"></label>
+      <button>Hand out</button>
+    </form>
+  </details>
+  {% endif %}
+
+  <details class="card action">
+    <summary>Add return or buyout task</summary>
+    <form method="post" action="{{ url_for('follow_up_add', asset_id=asset.id) }}">
+      <input type="hidden" name="csrf" value="{{ csrf_token }}">
+      <label>Task
+        <select name="kind"><option value="return">Return</option><option value="buyout">Buyout</option></select>
+      </label>
+      <label>Person <input name="person" list="people" autocomplete="off"
+             placeholder="{{ asset.current_holder.name if asset.current_holder else '' }}"></label>
+      <label>Due (optional) <input type="date" name="due_on"></label>
+      <label>Price in € (buyout) <input name="price" inputmode="decimal" placeholder="e.g. 199.99"></label>
+      <label>Accessories <input name="accessories"></label>
+      <button>Add task</button>
+    </form>
+  </details>
+
+  <details class="card action">
+    <summary>Add note</summary>
+    <form method="post" action="{{ url_for('note_add', asset_id=asset.id) }}">
+      <input type="hidden" name="csrf" value="{{ csrf_token }}">
+      <label>Note <textarea name="text" rows="3" required></textarea></label>
+      <button>Save note</button>
+    </form>
+  </details>
+</div>
+
+<h2>Open tasks</h2>
+<ul class="tasks">
+{% for f in asset.open_follow_ups %}
+  <li>
+    <span><span class="badge task-{{ f.kind }}">{{ f.kind.capitalize() }}</span>
+    {% if f.person %}· {{ f.person.name }}{% endif %}
+    {% if f.due_on %}· due {{ f.due_on|d }}{% if f.due_on < today %} <span class="badge overdue">overdue</span>{% endif %}{% endif %}
+    {% if f.price_cents is not none %}· employee pays {{ f.price_cents|eur }}{% endif %}
+    {% if f.accessories %}· {{ f.accessories }}{% endif %}
+    {% if f.original_status %}<span class="muted">· Excel: “{{ f.original_status }}”</span>{% endif %}</span>
+    <form method="post" action="{{ url_for('follow_up_done', follow_up_id=f.id) }}">
+      <input type="hidden" name="csrf" value="{{ csrf_token }}">
+      <button class="small">{{ "Returned" if f.kind == "return" else "Bought" }} – mark done</button>
+    </form>
+  </li>
+{% else %}
+  <li>Nothing open.</li>
+{% endfor %}
+</ul>
+
+<h2>Timeline</h2>
+<ul class="timeline">
+{% for day, label in timeline %}
+  <li><time>{{ day|d }}</time> {{ label }}</li>
+{% else %}
+  <li>No history yet.</li>
+{% endfor %}
+</ul>
+{% endblock %}

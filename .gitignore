@@ -1,0 +1,11 @@
+# Real data: names of colleagues and their devices. Never commit.
+asset-app/data/
+*.db
+*.db-journal
+*.tmp
+
+# Generated / machine-specific
+.venv/
+__pycache__/
+*.pyc
+.DS_Store

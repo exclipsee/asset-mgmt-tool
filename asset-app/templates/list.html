@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block content %}
+<nav class="tabs">
+  <a href="{{ url_for('asset_list', q=q) }}" class="{{ 'on' if not category and not attention and not lifecycle }}">All</a>
+  {% for c in categories %}
+    <a href="{{ url_for('asset_list', category=c, q=q) }}" class="{{ 'on' if category == c }}">{{ c }}</a>
+  {% endfor %}
+  <a href="{{ url_for('asset_list', lifecycle='for_sale', q=q) }}" class="{{ 'on' if lifecycle == 'for_sale' }}">For sale</a>
+  <a href="{{ url_for('asset_list', attention=1, q=q) }}" class="warn {{ 'on' if attention }}">Check data</a>
+</nav>
+
+<form method="get" class="search">
+  <input type="search" name="q" value="{{ q }}" placeholder="Search model, serial number or current holder" aria-label="Search">
+  {% if category %}<input type="hidden" name="category" value="{{ category }}">{% endif %}
+  {% if lifecycle %}<input type="hidden" name="lifecycle" value="{{ lifecycle }}">{% endif %}
+  {% if attention %}<input type="hidden" name="attention" value="1">{% endif %}
+  <button>Search</button>
+</form>
+
+<p class="muted">Devices shown: {{ assets|length }}</p>
+<div class="card">
+<table>
+  <thead><tr><th>Model</th><th>Category</th><th>Serial number</th><th>Currently with</th><th>Status</th></tr></thead>
+  <tbody>
+  {% for a in assets %}
+    <tr>
+      <td><a href="{{ url_for('asset_detail', asset_id=a.id) }}">{{ a.model }}</a></td>
+      <td>{{ a.category }}</td>
+      <td>{{ a.serial_number or "unknown" }}</td>
+      <td>{{ a.current_holder.name if a.current_holder else "–" }}</td>
+      <td>
+        <span class="badge life-{{ a.lifecycle }}">{{ a.lifecycle.replace("_", " ") }}</span>
+        {% for f in a.open_follow_ups %}<span class="badge task-{{ f.kind }}">{{ f.kind }} open</span>{% endfor %}
+        {% if a.needs_review %}<span class="badge check">check data</span>{% endif %}
+      </td>
+    </tr>
+  {% else %}
+    <tr><td colspan="5">No devices match.{% if not q and not category %} <a href="{{ url_for('asset_new') }}">Add the first one</a>.{% endif %}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endblock %}

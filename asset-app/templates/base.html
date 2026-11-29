@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Inventory{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <header>
+    <a class="brand" href="{{ url_for('asset_list') }}">Inventory MUC</a>
+    <nav>
+      <a href="{{ url_for('asset_list') }}">Devices</a>
+      <a href="{{ url_for('follow_up_list') }}">Open tasks</a>
+      <a href="{{ url_for('asset_new') }}">+ Add device</a>
+      <a href="{{ url_for('export_xlsx') }}">Export to Excel</a>
+      {% if is_demo %}<span class="demo">Demo data</span>{% endif %}
+    </nav>
+  </header>
+  <main>
+    {% for category, message in get_flashed_messages(with_categories=true) %}
+      <p class="flash {{ category }}">{{ message }}</p>
+    {% endfor %}
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>
