@@ -1,5 +1,5 @@
 # Real data: names of colleagues and their devices. Never commit.
-asset-app/data/
+data/
 *.db
 *.db-journal
 *.tmp
