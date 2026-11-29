@@ -21,7 +21,12 @@ case "$1" in
     fi
     # Keep the log small: start a new one when it passes 1 MB
     [[ -f "$LOG" && $(stat -f%z "$LOG") -gt 1000000 ]] && mv "$LOG" "$LOG.old"
-    ASSET_PORT=$PORT nohup .venv/bin/python app.py >> "$LOG" 2>&1 < /dev/null &
+    # This Mac's Tailscale address, so the app accepts requests sent to it
+    TS=/usr/local/bin/tailscale
+    [[ -x $TS ]] || TS=/Applications/Tailscale.app/Contents/MacOS/Tailscale
+    REMOTE_HOST=$("$TS" status --json 2>/dev/null | /usr/bin/python3 -c \
+      'import json,sys; print(json.load(sys.stdin)["Self"]["DNSName"].rstrip("."))' 2>/dev/null)
+    ASSET_PORT=$PORT ASSET_REMOTE_HOSTS=$REMOTE_HOST nohup .venv/bin/python app.py >> "$LOG" 2>&1 < /dev/null &
     echo $! > "$PID_FILE"
     for i in {1..60}; do running && exit 0; sleep 0.25; done
     echo "The app did not start. Last lines of $LOG:"; tail -5 "$LOG"; exit 1

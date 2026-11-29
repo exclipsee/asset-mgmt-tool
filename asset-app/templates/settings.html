@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}Remote access{% endblock %}
+{% block content %}
+<h1>Remote access</h1>
+<div class="card narrow">
+  {% if password_set %}
+    <p><span class="badge life-active">On</span> Your other devices on Tailscale can log in with the password.</p>
+  {% else %}
+    <p><span class="badge life-retired">Off</span> Set a password to use the inventory from your other devices.</p>
+  {% endif %}
+
+  {% if remote_urls %}
+    <p>Address for your other devices:<br>
+    {% for u in remote_urls %}<strong class="copy">{{ u }}</strong>{% endfor %}</p>
+  {% else %}
+    <p class="muted">Tailscale was not found when the app started. Start Tailscale, then quit and reopen Inventory MUC.</p>
+  {% endif %}
+
+  <form method="post" class="stack">
+    <input type="hidden" name="csrf" value="{{ csrf_token }}">
+    <label>{{ "New password" if password_set else "Password" }} (at least 10 characters)
+      <input type="password" name="password" required minlength="10" autocomplete="new-password"></label>
+    <label>Same password again
+      <input type="password" name="password_again" required minlength="10" autocomplete="new-password"></label>
+    <button>{{ "Change password" if password_set else "Switch on remote access" }}</button>
+  </form>
+
+  {% if password_set %}
+  <form method="post" class="stack" style="margin-top:20px">
+    <input type="hidden" name="csrf" value="{{ csrf_token }}">
+    <input type="hidden" name="action" value="disable">
+    <button class="secondary">Switch off remote access</button>
+  </form>
+  {% endif %}
+  <p class="muted">This page only opens on this Mac. Nobody can change these settings from another device.</p>
+</div>
+{% endblock %}

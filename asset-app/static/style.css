@@ -71,3 +71,13 @@ td form { margin:0; }
 .badge.check, .badge.overdue { background:#fde4e4; color:#a3212a; }
 .badge.overdue { font-weight:600; }
 .tabs a.warn { color:#a3212a; }
+
+/* login + settings */
+.narrow { max-width:520px; padding:22px 26px; }
+.narrow h1 { margin-top:0; }
+.stack { display:flex; flex-direction:column; gap:14px; }
+.stack button { align-self:flex-start; }
+.copy { display:inline-block; margin-top:6px; padding:6px 10px; background:var(--bg); border-radius:6px; user-select:all; word-break:break-all; }
+form.inline { display:inline; margin:0; }
+button.link { background:none; padding:0; color:#fff; font-weight:500; opacity:.92; }
+button.link:hover { opacity:1; text-decoration:underline; }

@@ -1,9 +1,11 @@
 """The web app. Each route connects one URL to one Python function."""
+import hashlib
 import io
 import os
 import re
 import secrets
-from datetime import date
+import time
+from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
@@ -11,6 +13,7 @@ from flask import (Flask, abort, flash, redirect, render_template, request, send
                    session as cookie, url_for)
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
+from werkzeug.security import check_password_hash, generate_password_hash
 
 from models import FOLLOW_UP_KINDS, LIFECYCLES, Asset, Assignment, FollowUp, Note, Person, make_engine
 from storage import DATA_DIR, INVENTORY_DB, backup_database
@@ -26,14 +29,104 @@ if not SECRET_FILE.exists():
     SECRET_FILE.write_text(secrets.token_hex(32))
     SECRET_FILE.chmod(0o600)
 
+LOCAL_HOSTS = ["127.0.0.1", "localhost"]
+# This Mac's private Tailscale address, e.g. my-mac.tail1234.ts.net (set by inventory.sh)
+REMOTE_HOSTS = [h.strip() for h in os.environ.get("ASSET_REMOTE_HOSTS", "").split(",") if h.strip()]
+PASSWORD_FILE = DATA_DIR / "remote_password"   # a hash, never the password itself
+
 app = Flask(__name__)
 app.config.update(
     SECRET_KEY=SECRET_FILE.read_text().strip(),
-    # Only answer requests addressed to this computer
-    TRUSTED_HOSTS=["127.0.0.1", "localhost"],
+    # Only answer requests addressed to this computer or its Tailscale address
+    TRUSTED_HOSTS=LOCAL_HOSTS + REMOTE_HOSTS,
     SESSION_COOKIE_SAMESITE="Strict",
+    PERMANENT_SESSION_LIFETIME=timedelta(days=30),
 )
 engine = make_engine(f"sqlite:///{DATABASE}")
+
+
+# ---------- remote access: password required for everything not typed on this Mac ----------
+
+def is_remote():
+    # Tailscale Serve forwards requests and adds X-Forwarded-For; a browser on this Mac never does
+    return "X-Forwarded-For" in request.headers or request.host.split(":")[0] not in LOCAL_HOSTS
+
+
+def password_hash():
+    return PASSWORD_FILE.read_text().strip() if PASSWORD_FILE.exists() else None
+
+
+def login_stamp(stored_hash):
+    """Changes whenever the password changes, which logs out every other device."""
+    return hashlib.sha256(stored_hash.encode()).hexdigest()[:16]
+
+
+@app.before_request
+def require_login_when_remote():
+    if not is_remote() or request.endpoint in ("login", "static"):
+        return None
+    stored = password_hash()
+    if stored is None or cookie.get("remote_login") != login_stamp(stored):
+        return redirect(url_for("login", next=request.full_path))
+    return None
+
+
+FAILED_LOGINS = []   # times of recent wrong passwords
+
+
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    if not is_remote():
+        return redirect(url_for("asset_list"))
+    stored = password_hash()
+    target = request.values.get("next", "")
+    # Only pages of this app: "//other.site" or "/\other.site" would leave it
+    if not target.startswith("/") or target.startswith("//") or "\\" in target:
+        target = url_for("asset_list")
+    if request.method == "POST" and stored:
+        now = time.time()
+        FAILED_LOGINS[:] = [t for t in FAILED_LOGINS if now - t < 300]
+        if len(FAILED_LOGINS) >= 5:
+            flash("Too many wrong passwords. Wait 5 minutes and try again.", "warn")
+        elif check_password_hash(stored, request.form.get("password", "")):
+            cookie.clear()
+            cookie.permanent = True   # stay logged in for 30 days on this device
+            cookie["remote_login"] = login_stamp(stored)
+            return redirect(target)
+        else:
+            FAILED_LOGINS.append(now)
+            time.sleep(1)
+            flash("Wrong password.", "warn")
+    return render_template("login.html", password_set=stored is not None, next=target)
+
+
+@app.post("/logout")
+def logout():
+    cookie.clear()
+    return redirect(url_for("login"))
+
+
+@app.route("/settings", methods=["GET", "POST"])
+def settings():
+    if is_remote():
+        abort(403, "Remote access settings can only be changed on the Mac that runs the app.")
+    if request.method == "POST":
+        if request.form.get("action") == "disable":
+            PASSWORD_FILE.unlink(missing_ok=True)
+            flash("Remote access is off. Other devices can no longer log in.", "ok")
+        else:
+            new, again = request.form.get("password", ""), request.form.get("password_again", "")
+            if len(new) < 10:
+                flash("Please use at least 10 characters.", "warn")
+            elif new != again:
+                flash("The two passwords are different.", "warn")
+            else:
+                PASSWORD_FILE.write_text(generate_password_hash(new))
+                PASSWORD_FILE.chmod(0o600)
+                flash("Password saved. Other devices were logged out and need the new password.", "ok")
+        return redirect(url_for("settings"))
+    return render_template("settings.html", password_set=password_hash() is not None,
+                           remote_urls=[f"https://{h}" for h in REMOTE_HOSTS])
 
 
 # ---------- protection against other websites sending forms to this app ----------
@@ -51,6 +144,7 @@ def page_globals():
     if "csrf" not in cookie:
         cookie["csrf"] = secrets.token_hex(16)
     return {"csrf_token": cookie["csrf"], "is_demo": IS_DEMO, "today": date.today(),
+            "is_remote": is_remote(),
             "LIFECYCLES": LIFECYCLES, "FOLLOW_UP_KINDS": FOLLOW_UP_KINDS}
 
 
