@@ -195,3 +195,4 @@ a.tile:hover { text-decoration:none; border-color:var(--focus); }
   dl { grid-template-columns:1fr; }
 }
 .search .sort { display:flex; align-items:center; gap:6px; white-space:nowrap; color:var(--muted, inherit); }
+.row-action { text-align:right; white-space:nowrap; }

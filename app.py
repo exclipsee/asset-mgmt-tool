@@ -232,6 +232,10 @@ def get_asset(session, asset_id):
 
 
 def back_to(asset):
+    """After a device form: go back to the device, or to the person's page the form came from."""
+    back = request.form.get("back", "")
+    if re.fullmatch(r"/people/\d+", back):
+        return redirect(back)
     return redirect(url_for("asset_detail", asset_id=asset.id))
 
 
@@ -451,12 +455,17 @@ def person_detail(person_id):
                                 .options(selectinload(FollowUp.asset)).order_by(FollowUp.id)).all()
         others = sorted(session.scalars(select(Person).where(Person.id != person.id)).all(),
                         key=lambda p: p.name.casefold())
+        # Devices that can be handed out: in use (not for sale/sold/retired) and nobody has them
+        in_stock = [a for a in session.scalars(select(Asset).where(Asset.lifecycle == "active")
+                                               .options(selectinload(Asset.assignments)))
+                    if not a.current_assignment]
+        in_stock.sort(key=lambda a: (a.category.casefold(), (a.model or "").casefold(), a.id))
         return render_template(
             "person.html", person=person,
             current=[a for a in assignments if not a.is_returned],
             past=[a for a in assignments if a.is_returned],
             open_tasks=[f for f in tasks if not f.is_done],
-            done_tasks=[f for f in tasks if f.is_done], others=others)
+            done_tasks=[f for f in tasks if f.is_done], others=others, in_stock=in_stock)
 
 
 @app.post("/people/<int:person_id>/rename")
@@ -629,30 +638,62 @@ def asset_edit(asset_id):
                                categories=all_categories(session))
 
 
+def handout_fields():
+    """The fields of every "hand out" form: date, return due date, accessories."""
+    return (date_field("handed_out_on", "Date") or date.today(),
+            date_field("return_due", "Return due"), text_field("accessories"))
+
+
+def give_device(asset, person, handed_out_on, due, accessories):
+    """Hand a device that nobody has to a person."""
+    asset.assignments.append(Assignment(person=person, handed_out_on=handed_out_on,
+                                        accessories=accessories))
+    if due:
+        asset.follow_ups.append(FollowUp(kind="return", person=person, due_on=due,
+                                         accessories=accessories))
+    if asset.lifecycle != "active":
+        asset.lifecycle = "active"
+
+
+def take_back(asset, returned_on, close_tasks=True):
+    """Record that the current holder gave the device back. Returns how many return tasks closed."""
+    current = asset.current_assignment
+    if current.handed_out_on and returned_on < current.handed_out_on:
+        raise FormError("The return date is before the handout date.")
+    current.is_returned, current.returned_on = True, returned_on
+    closed = 0
+    if close_tasks:
+        for f in asset.open_follow_ups:
+            if f.kind == "return" and f.person in (current.person, None):
+                f.is_done, f.completed_on = True, returned_on
+                closed += 1
+    return closed
+
+
 @app.post("/assets/<int:asset_id>/hand-out")
 def hand_out(asset_id):
+    """Give a device to a person. With reassign=1 the current holder gives it back on the same day."""
+    reassign = request.form.get("reassign") == "1"
     with Session(engine) as session:
         asset = get_asset(session, asset_id)
+        previous = asset.current_holder
         try:
-            if asset.current_holder:
-                raise FormError(f"{asset.current_holder.name} still has this device. Record the return first.")
+            if previous and not reassign:
+                raise FormError(f"{previous.name} still has this device. Record the return first.")
             name = text_field("person", required=True, label="Person")
-            handed_out_on = date_field("handed_out_on", "Date") or date.today()
-            due = date_field("return_due", "Return due")
-            accessories = text_field("accessories")
+            handed_out_on, due, accessories = handout_fields()
+            if previous and previous.name.casefold() == name.casefold():
+                raise FormError(f"{previous.name} already has this device.")
+            if previous:
+                take_back(asset, handed_out_on)
         except FormError as e:
             flash(str(e), "warn")
             return back_to(asset)
         person = find_or_create_person(session, name)
-        asset.assignments.append(Assignment(person=person, handed_out_on=handed_out_on,
-                                            accessories=accessories))
-        if due:
-            asset.follow_ups.append(FollowUp(kind="return", person=person, due_on=due,
-                                             accessories=accessories))
-        if asset.lifecycle != "active":
-            asset.lifecycle = "active"
+        give_device(asset, person, handed_out_on, due, accessories)
         session.commit()
-        flash(f"Handed out to {person.name}.", "ok")
+        flash(f"Moved from {previous.name} to {person.name}." if previous
+              else f"Handed out to {person.name}.", "ok")
         return back_to(asset)
 
 
@@ -665,24 +706,39 @@ def record_return(asset_id):
             if current is None:
                 raise FormError("Nobody has this device at the moment.")
             returned_on = date_field("returned_on", "Date") or date.today()
-            if current.handed_out_on and returned_on < current.handed_out_on:
-                raise FormError("The return date is before the handout date.")
+            closed = take_back(asset, returned_on, request.form.get("close_tasks") == "on")
         except FormError as e:
             flash(str(e), "warn")
             return back_to(asset)
-        current.is_returned, current.returned_on = True, returned_on
-        closed = 0
-        if request.form.get("close_tasks") == "on":
-            for f in asset.open_follow_ups:
-                if f.kind == "return" and f.person in (current.person, None):
-                    f.is_done, f.completed_on = True, returned_on
-                    closed += 1
         if note := text_field("note"):
             asset.notes.append(Note(text=note))
         session.commit()
-        flash(f"Return from {current.person.name} recorded"
+        flash(f"{asset.model} returned to stock from {current.person.name}"
               + (f", {closed} return task closed." if closed else "."), "ok")
         return back_to(asset)
+
+
+@app.post("/people/<int:person_id>/give")
+def person_give(person_id):
+    """From a person's page: hand them a device that is in stock."""
+    with Session(engine) as session:
+        person = get_person(session, person_id)
+        back = redirect(url_for("person_detail", person_id=person.id))
+        asset_id = request.form.get("asset_id", "")
+        asset = session.get(Asset, int(asset_id)) if asset_id.isdigit() else None
+        try:
+            if asset is None:
+                raise FormError("Choose a device.")
+            if asset.current_holder:
+                raise FormError(f"{asset.current_holder.name} has this device now. Choose another one.")
+            handed_out_on, due, accessories = handout_fields()
+        except FormError as e:
+            flash(str(e), "warn")
+            return back
+        give_device(asset, person, handed_out_on, due, accessories)
+        session.commit()
+        flash(f"{asset.model} handed out to {person.name}.", "ok")
+        return back
 
 
 @app.post("/assets/<int:asset_id>/follow-ups")

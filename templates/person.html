@@ -14,7 +14,7 @@
 <h2>Has now</h2>
 <div class="card">
 <table>
-  <thead><tr><th>Device</th><th>Serial number</th><th>Since</th><th>Status</th></tr></thead>
+  <thead><tr><th>Device</th><th>Serial number</th><th>Since</th><th>Status</th><th></th></tr></thead>
   <tbody>
   {% for s in current %}
     <tr>
@@ -22,9 +22,18 @@
       <td class="mono">{{ s.asset.serial_number or "–" }}</td>
       <td>{{ s.handed_out_on|d }}</td>
       <td>{{ status_badge(s.asset.lifecycle) }}</td>
+      <td class="row-action">
+        <form method="post" action="{{ url_for('record_return', asset_id=s.asset.id) }}"
+              data-confirm="Record that {{ person.name }} gave back the {{ s.asset.model }} today? It goes back to stock.">
+          <input type="hidden" name="csrf" value="{{ csrf_token }}">
+          <input type="hidden" name="back" value="{{ url_for('person_detail', person_id=person.id) }}">
+          <input type="hidden" name="close_tasks" value="on">
+          <button class="small secondary">Return to stock</button>
+        </form>
+      </td>
     </tr>
   {% else %}
-    <tr><td colspan="4">No devices at the moment.</td></tr>
+    <tr><td colspan="5">No devices at the moment.</td></tr>
   {% endfor %}
   </tbody>
 </table>
@@ -60,6 +69,30 @@
 </ul>
 
 <div class="actions">
+  <details class="card action" open>
+    <summary>Give a device from stock</summary>
+    <form method="post" action="{{ url_for('person_give', person_id=person.id) }}">
+      <input type="hidden" name="csrf" value="{{ csrf_token }}">
+      {% if in_stock %}
+      <label>Device
+        <select name="asset_id" required>
+          <option value="">Choose one of {{ in_stock|length }} devices in stock…</option>
+          {% for cat, items in in_stock|groupby("category") %}
+          <optgroup label="{{ cat }}">
+            {% for a in items %}<option value="{{ a.id }}">{{ a.model }} · {{ a.serial_number or "no serial" }}</option>{% endfor %}
+          </optgroup>
+          {% endfor %}
+        </select>
+      </label>
+      <label>Handed out on <input type="date" name="handed_out_on" value="{{ today.isoformat() }}"></label>
+      <label>Accessories <input name="accessories" placeholder="e.g. Charger"></label>
+      <label>Return due (optional) <input type="date" name="return_due"></label>
+      <button>Hand out</button>
+      {% else %}
+      <p class="muted">No devices in stock right now.</p>
+      {% endif %}
+    </form>
+  </details>
   <details class="card action">
     <summary>Fix the name</summary>
     <form method="post" action="{{ url_for('person_rename', person_id=person.id) }}">

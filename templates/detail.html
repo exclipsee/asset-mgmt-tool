@@ -47,6 +47,20 @@
       <button>Record return</button>
     </form>
   </details>
+  <details class="card action">
+    <summary>Give to someone else</summary>
+    <form method="post" action="{{ url_for('hand_out', asset_id=asset.id) }}"
+          data-confirm="Move this device from {{ current.person.name }} to the new person? {{ current.person.name }}'s return is recorded on the same date.">
+      <input type="hidden" name="csrf" value="{{ csrf_token }}">
+      <input type="hidden" name="reassign" value="1">
+      <label>New person <input name="person" list="people" required autocomplete="off"></label>
+      <label>Date <input type="date" name="handed_out_on" value="{{ today.isoformat() }}"></label>
+      <label>Accessories <input name="accessories" placeholder="e.g. Charger"></label>
+      <label>Return due (optional) <input type="date" name="return_due"></label>
+      <p class="muted small-text">Records the return from {{ current.person.name }} and the handout to the new person in one step.</p>
+      <button>Give to new person</button>
+    </form>
+  </details>
   {% else %}
   <details class="card action" open>
     <summary>Hand out</summary>
