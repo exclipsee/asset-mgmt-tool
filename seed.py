@@ -23,12 +23,12 @@ def asset(category, model, serial=None, **extra):
                  received_from="IT Office Inventory", **extra)
 
 
-a1 = asset("Laptop", "ThinkPad T14s Gen 3", "FAKE-001", location="MUC")
+a1 = asset("Thinkpad", "ThinkPad T14s Gen 3", "FAKE-001", location="MUC")
 a1.assignments.append(Assignment(person=alex, handed_out_on=date(2026, 1, 12), accessories="Charger"))
 a1.follow_ups.append(FollowUp(kind="return", person=alex, due_on=date(2026, 11, 15)))
 a1.notes.append(Note(text="Small scratch on the lid (demo note)"))
 
-a2 = asset("Laptop", "ThinkPad X1 Yoga Gen 7", "FAKE-001", location="MUC",
+a2 = asset("Thinkpad", "ThinkPad X1 Yoga Gen 7", "FAKE-001", location="MUC",
            needs_review=True, review_reason="Serial number also used elsewhere")
 
 a3 = asset("iPhone", "iPhone 15", "FAKE-002", lifecycle="for_sale")

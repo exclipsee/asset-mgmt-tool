@@ -285,7 +285,7 @@ def dashboard():
 
 @app.route("/devices")
 def asset_list():
-    # Values from the address bar, for example /devices?q=think&category=Laptop
+    # Values from the address bar, for example /devices?q=think&category=Thinkpad
     q = request.args.get("q", "").strip()
     category = request.args.get("category", "")
     attention = request.args.get("attention") == "1"

@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session
 from models import Asset, Assignment, FollowUp, Note, Person, make_engine
 from storage import DATA_DIR, INVENTORY_DB, backup_database
 
-INVENTORY_SHEETS = {"Thinkpads": "Laptop", "iPhones": "iPhone", "Androids": "Android", "MBs": "MacBook"}
+INVENTORY_SHEETS = {"Thinkpads": "Thinkpad", "iPhones": "iPhone", "Androids": "Android", "MBs": "MacBook"}
 RETURNS_SHEET = "Returns & Buyouts"
 STOCK_OWNERS = {"it office inventory", "nomea czech"}  # "Owner" values that mean "in stock"
 HOME_LOCATION = "MUC"
@@ -89,7 +89,7 @@ def guess_category(model, default="Other"):
     if "samsung" in m or "android" in m:
         return "Android"
     if any(w in m for w in ("thinkpad", "lenovo", "laptop")):
-        return "Laptop"
+        return "Thinkpad"
     if "headphone" in m or "jabra" in m:
         return "Accessory"
     return default
