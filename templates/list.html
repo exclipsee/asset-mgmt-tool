@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import icon, person_link, status_badge %}
+{% from "_macros.html" import icon, person_link, sort_menu, status_badge %}
 {% block title %}Devices{% endblock %}
 {% block content %}
 <div class="title-row">
@@ -8,16 +8,16 @@
 </div>
 
 <nav class="tabs">
-  <a href="{{ url_for('asset_list', q=q) }}" class="{{ 'on' if not (category or attention or lifecycle or holder) }}">All</a>
+  <a href="{{ url_for('asset_list', q=q, sort=sort or None) }}" class="{{ 'on' if not (category or attention or lifecycle or holder) }}">All</a>
   {% for c in categories %}
-    <a href="{{ url_for('asset_list', category=c, q=q) }}" class="{{ 'on' if category == c }}">{{ icon(c) }}{{ c }}</a>
+    <a href="{{ url_for('asset_list', category=c, q=q, sort=sort or None) }}" class="{{ 'on' if category == c }}">{{ icon(c) }}{{ c }}</a>
   {% endfor %}
   <span class="tab-gap"></span>
-  <a href="{{ url_for('asset_list', holder='yes', q=q) }}" class="{{ 'on' if holder == 'yes' }}">With colleagues</a>
-  <a href="{{ url_for('asset_list', holder='none', q=q) }}" class="{{ 'on' if holder == 'none' }}">In stock</a>
-  <a href="{{ url_for('asset_list', lifecycle='for_sale', q=q) }}" class="{{ 'on' if lifecycle == 'for_sale' }}">For sale</a>
-  <a href="{{ url_for('asset_list', lifecycle='sold', q=q) }}" class="{{ 'on' if lifecycle == 'sold' }}">Sold</a>
-  <a href="{{ url_for('asset_list', attention=1, q=q) }}" class="warn {{ 'on' if attention }}">Check data</a>
+  <a href="{{ url_for('asset_list', holder='yes', q=q, sort=sort or None) }}" class="{{ 'on' if holder == 'yes' }}">With colleagues</a>
+  <a href="{{ url_for('asset_list', holder='none', q=q, sort=sort or None) }}" class="{{ 'on' if holder == 'none' }}">In stock</a>
+  <a href="{{ url_for('asset_list', lifecycle='for_sale', q=q, sort=sort or None) }}" class="{{ 'on' if lifecycle == 'for_sale' }}">For sale</a>
+  <a href="{{ url_for('asset_list', lifecycle='sold', q=q, sort=sort or None) }}" class="{{ 'on' if lifecycle == 'sold' }}">Sold</a>
+  <a href="{{ url_for('asset_list', attention=1, q=q, sort=sort or None) }}" class="warn {{ 'on' if attention }}">Check data</a>
 </nav>
 
 <form method="get" class="search">
@@ -26,6 +26,7 @@
   {% if lifecycle %}<input type="hidden" name="lifecycle" value="{{ lifecycle }}">{% endif %}
   {% if holder %}<input type="hidden" name="holder" value="{{ holder }}">{% endif %}
   {% if attention %}<input type="hidden" name="attention" value="1">{% endif %}
+  {{ sort_menu(sorts, sort) }}
   <button>Search</button>
 </form>
 

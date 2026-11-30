@@ -45,7 +45,15 @@ app.config.update(
     TRUSTED_HOSTS=LOCAL_HOSTS + REMOTE_HOSTS,
     SESSION_COOKIE_SAMESITE="Strict",
     PERMANENT_SESSION_LIFETIME=timedelta(days=30),
+    TEMPLATES_AUTO_RELOAD=True,  # edited pages show up without a restart
 )
+
+# Sort choices for the lists: address-bar value -> label in the "Sort" menu.
+# Rows have no "added on" date, but ids count up as rows are added, so id order = date added.
+DEVICE_SORTS = {"": "Type", "newest": "Newest added", "oldest": "Oldest added",
+                "model": "Model A–Z", "model_desc": "Model Z–A", "holder": "Holder A–Z"}
+PEOPLE_SORTS = {"": "Name A–Z", "name_desc": "Name Z–A",
+                "newest": "Newest added", "oldest": "Oldest added"}
 engine = make_engine(f"sqlite:///{DATABASE}")
 
 
@@ -283,6 +291,9 @@ def asset_list():
     attention = request.args.get("attention") == "1"
     lifecycle = request.args.get("lifecycle", "")
     holder = request.args.get("holder", "")   # "none" = in stock, "yes" = with someone
+    sort = request.args.get("sort", "")
+    if sort not in DEVICE_SORTS:
+        sort = ""
 
     with Session(engine) as session:
         query = select(Asset).options(*WITH_DETAILS).order_by(Asset.category, Asset.model, Asset.id)
@@ -302,7 +313,7 @@ def asset_list():
                 held_by_match,
             ))
 
-        assets = session.scalars(query).all()
+        assets = list(session.scalars(query))
         if attention:
             assets = [a for a in assets if a.needs_review]
         if holder == "none":
@@ -310,10 +321,27 @@ def asset_list():
         elif holder == "yes":
             assets = [a for a in assets if a.lifecycle in IN_INVENTORY and a.current_holder]
 
+        def model_key(a):
+            return ((a.model or "").casefold(), a.id)
+        if sort == "newest":
+            assets.sort(key=lambda a: a.id, reverse=True)
+        elif sort == "oldest":
+            assets.sort(key=lambda a: a.id)
+        elif sort == "model":
+            assets.sort(key=model_key)
+        elif sort == "model_desc":
+            assets.sort(key=model_key, reverse=True)
+        elif sort == "holder":
+            # Devices nobody has go last
+            assets.sort(key=lambda a: (a.current_holder is None,
+                                       a.current_holder.name.casefold() if a.current_holder else "",
+                                       *model_key(a)))
+
         # Render while the session is open, so related records can still be loaded
         return render_template(
             "list.html", assets=assets, categories=all_categories(session), q=q,
             category=category, attention=attention, lifecycle=lifecycle, holder=holder,
+            sort=sort, sorts=DEVICE_SORTS,
         )
 
 
@@ -392,8 +420,18 @@ def people_list():
 
         if q:
             people = [p for p in people if q.casefold() in p.name.casefold()]
+        sort = request.args.get("sort", "")
+        if sort not in PEOPLE_SORTS:
+            sort = ""
+        if sort == "name_desc":
+            people.reverse()
+        elif sort == "newest":
+            people.sort(key=lambda p: p.id, reverse=True)
+        elif sort == "oldest":
+            people.sort(key=lambda p: p.id)
         return render_template("people.html", people=people, has_now=has_now, ever=ever,
-                               open_tasks=open_tasks, duplicates=duplicates, q=q)
+                               open_tasks=open_tasks, duplicates=duplicates, q=q,
+                               sort=sort, sorts=PEOPLE_SORTS)
 
 
 def get_person(session, person_id):
@@ -781,9 +819,11 @@ def export_xlsx():
 
 
 if __name__ == "__main__":
-    if not IS_DEMO:
+    # The reloader runs this file again in a child process; back up only once, in the first run
+    if not IS_DEMO and os.environ.get("WERKZEUG_RUN_MAIN") != "true":
         saved = backup_database(DATABASE, "start")
         if saved:
             print(f"Backup saved: {saved.name}")
-    # 127.0.0.1 = reachable only from this computer (there is no login)
-    app.run(host="127.0.0.1", port=PORT, debug=False)
+    # 127.0.0.1 = reachable only from this computer (there is no login).
+    # use_reloader: the app restarts itself when a .py file changes, so code edits go live right away.
+    app.run(host="127.0.0.1", port=PORT, debug=False, use_reloader=True, reloader_type="stat")

@@ -38,3 +38,12 @@
 <p class="muted">Nothing to show.</p>
 {%- endif -%}
 {%- endmacro %}
+
+{# "Sort" menu inside a search form; changing it updates the list right away #}
+{% macro sort_menu(sorts, current) -%}
+<label class="sort">Sort
+  <select name="sort" aria-label="Sort by">
+    {% for value, label in sorts.items() %}<option value="{{ value }}" {{ 'selected' if value == current }}>{{ label }}</option>{% endfor %}
+  </select>
+</label>
+{%- endmacro %}

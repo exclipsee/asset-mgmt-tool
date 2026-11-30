@@ -56,7 +56,7 @@
       async function refresh() {
         const url = new URL(form.action || location.pathname, location.href);
         url.search = new URLSearchParams(new FormData(form)).toString();
-        if (!input.value.trim()) url.searchParams.delete('q');
+        [...url.searchParams.keys()].forEach(k => { if (!url.searchParams.get(k).trim()) url.searchParams.delete(k); });
         if (url.href === lastUrl) return;
         lastUrl = url.href;
         if (inflight) inflight.abort();
@@ -91,6 +91,7 @@
       }
 
       input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(refresh, 250); });
+      form.querySelectorAll('select').forEach(s => s.addEventListener('change', () => { clearTimeout(timer); refresh(); }));
       form.addEventListener('submit', e => { e.preventDefault(); clearTimeout(timer); refresh(); });
     });
   </script>
