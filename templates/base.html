@@ -43,6 +43,56 @@
       const name = pick && pick.tagName === 'SELECT' ? pick.selectedOptions[0].text : '';
       if (!confirm(text.replace('{keep}', name))) e.preventDefault();
     });
+
+    // Live search: results update while typing. The page is fetched in the background and
+    // everything in <main> around the search box is swapped, so the box keeps focus.
+    document.querySelectorAll('main > form.search').forEach(form => {
+      const input = form.querySelector('input[name="q"]');
+      const button = form.querySelector('button');
+      if (!input) return;
+      if (button) button.hidden = true;
+      let timer, inflight, lastUrl = location.href;
+
+      async function refresh() {
+        const url = new URL(form.action || location.pathname, location.href);
+        url.search = new URLSearchParams(new FormData(form)).toString();
+        if (!input.value.trim()) url.searchParams.delete('q');
+        if (url.href === lastUrl) return;
+        lastUrl = url.href;
+        if (inflight) inflight.abort();
+        inflight = new AbortController();
+        let html;
+        try {
+          const r = await fetch(url, {signal: inflight.signal, headers: {'X-Live-Search': '1'}});
+          if (!r.ok || r.redirected) { location.href = url; return; }
+          html = await r.text();
+        } catch (err) {
+          if (err.name !== 'AbortError') location.href = url;
+          return;
+        }
+        const fresh = new DOMParser().parseFromString(html, 'text/html');
+        const newMain = fresh.querySelector('main'), newForm = newMain && newMain.querySelector(':scope > form.search');
+        if (!newForm) { location.href = url; return; }
+        const main = form.parentNode;
+        [...main.childNodes].forEach(n => { if (n !== form) n.remove(); });
+        let before = true;
+        [...newMain.childNodes].forEach(n => {
+          if (n === newForm) { before = false; return; }
+          before ? main.insertBefore(n, form) : main.appendChild(n);
+        });
+        // Scripts inserted this way don't run on their own; re-create them so they do.
+        main.querySelectorAll('script').forEach(old => {
+          const s = document.createElement('script');
+          s.textContent = old.textContent;
+          old.replaceWith(s);
+        });
+        document.title = fresh.title;
+        history.replaceState(null, '', url);
+      }
+
+      input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(refresh, 250); });
+      form.addEventListener('submit', e => { e.preventDefault(); clearTimeout(timer); refresh(); });
+    });
   </script>
 </body>
 </html>
